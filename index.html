@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HK95 Steuerung</title>
+<style>
+  :root { --bg:#14161a; --card:#1e2127; --line:#2c3038; --text:#e8eaed; --dim:#9aa0a6; --acc:#ff8a3d; --ok:#3ddc84; --bad:#ff5c5c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 "Segoe UI", system-ui, sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:28px 20px 60px; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  .sub { color:var(--dim); margin:0 0 22px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; }
+  .card h2 { font-size:15px; margin:0 0 10px; color:var(--acc); font-weight:600; }
+  button { background:var(--acc); color:#1a1a1a; border:0; border-radius:9px; padding:9px 14px; font:inherit; font-weight:600; cursor:pointer; }
+  button.sec { background:#343a44; color:var(--text); }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  input, select, textarea { width:100%; background:#14161a; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; margin:4px 0 10px; }
+  textarea { resize:vertical; min-height:64px; }
+  label { font-size:13px; color:var(--dim); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .status { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .dot { width:11px; height:11px; border-radius:50%; background:var(--bad); flex:none; }
+  .dot.ok { background:var(--ok); } .dot.mid { background:#f5c542; }
+  .big { font-size:34px; font-weight:700; }
+  #log { background:#0e0f12; border:1px solid var(--line); border-radius:10px; padding:10px; height:260px; overflow:auto; font:12.5px/1.5 Consolas, monospace; white-space:pre-wrap; }
+  .in { color:#7fc8ff; } .out { color:#ffb37f; } .info { color:var(--dim); } .evt { color:var(--ok); font-weight:600; } .err { color:var(--bad); }
+  .full { grid-column:1/-1; }
+  small { color:var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>⌚ HK95 Steuerung</h1>
+  <p class="sub">Deine eigene Fernbedienung für die Uhr – über Bluetooth direkt aus dem Browser (Chrome oder Edge).</p>
+
+  <div class="card full" style="margin-bottom:14px">
+    <div class="status"><span id="dot" class="dot"></span><b id="statusText">Nicht verbunden</b></div>
+    <div class="row">
+      <button id="btnConnect">Mit Uhr verbinden</button>
+      <button id="btnDisconnect" class="sec" disabled>Trennen</button>
+      <button id="btnBind" class="sec" disabled title="Nur nötig, wenn die Anmeldung scheitert">Neu koppeln</button>
+    </div>
+    <p><small>Vorher am iPhone Bluetooth ausschalten oder CO-FIT schließen – die Uhr kann nur mit einem Gerät gleichzeitig reden.</small></p>
+    <div id="devInfo" class="info"></div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>🔋 Akku</h2>
+      <div class="big" id="battery">–</div>
+      <button class="needs" id="btnBattery" disabled>Akku abfragen</button>
+    </div>
+
+    <div class="card">
+      <h2>📳 Uhr finden</h2>
+      <p><small>Lässt die Uhr vibrieren bzw. klingeln.</small></p>
+      <div class="row">
+        <button class="needs" id="btnFindStart" disabled>Start</button>
+        <button class="needs sec" id="btnFindStop" disabled>Stopp</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🕒 Uhrzeit</h2>
+      <p><small>Stellt die Uhr auf die Zeit deines Laptops.</small></p>
+      <button class="needs" id="btnTime" disabled>Uhrzeit übertragen</button>
+    </div>
+
+    <div class="card">
+      <h2>💬 Nachricht an die Uhr</h2>
+      <label>App-Symbol</label>
+      <select id="pkg">
+        <option value="com.whatsapp">WhatsApp</option>
+        <option value="com.android.mms">SMS</option>
+        <option value="org.telegram.messenger">Telegram</option>
+        <option value="com.instagram.android">Instagram</option>
+        <option value="com.snapchat.android">Snapchat</option>
+        <option value="com.discord">Discord</option>
+      </select>
+      <label>Absender / Titel</label>
+      <input id="title" maxlength="30" value="Laptop">
+      <label>Text</label>
+      <textarea id="msg" maxlength="240">Hallo von meiner eigenen App! 👋</textarea>
+      <button class="needs" id="btnMsg" disabled>Senden</button>
+    </div>
+
+    <div class="card full">
+      <h2>🧪 Labor: eigene Befehle</h2>
+      <p><small>Für Experimente. Befehl = 4 Hex-Ziffern (z. B. <code>0203</code> = Akku, <code>0234</code> = Uhr finden). Nur Befehle senden, die du verstehst – <b>niemals 01xx oder 07xx</b> (Firmware/Dateien).</small></p>
+      <div class="row">
+        <div style="flex:1;min-width:120px"><label>Befehl (hex)</label><input id="labKey" value="0203"></div>
+        <div style="flex:1;min-width:120px"><label>Flag</label>
+          <select id="labFlag"><option value="0">UPDATE (00)</option><option value="16" selected>READ (10)</option><option value="32">CREATE (20)</option><option value="48">DELETE (30)</option></select></div>
+        <div style="flex:2;min-width:180px"><label>Daten (hex, optional)</label><input id="labData" placeholder="z. B. 01"></div>
+      </div>
+      <button class="needs" id="btnLab" disabled>Senden</button>
+    </div>
+
+    <div class="card full">
+      <h2>📜 Protokoll</h2>
+      <p><small>Hier siehst du jeden Datenblock. Drück Knöpfe auf der Uhr (z. B. „Handy finden“ oder Musiksteuerung) – die Seite zeigt, was ankommt.</small></p>
+      <div id="log"></div>
+      <div class="row" style="margin-top:8px"><button class="sec" id="btnClear">Leeren</button></div>
+    </div>
+  </div>
+</main>
+
+<script>
+// ---- Protokoll der Uhr (aus der CO-FIT-App ermittelt) ----
+// Paket: AB | 0x01(+0x10 Antwort) | Länge(2, = Daten+3) | CRC16-ARC(2, über Rest) | Befehl | Key | Flag | Daten
+const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e'; // Laptop -> Uhr
+const TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e'; // Uhr -> Laptop
+const FLAG = { UPDATE:0x00, READ:0x10, READ_CONTINUE:0x11, CREATE:0x20, DELETE:0x30, RESET:0x40 };
+const KEY = { IDENTITY:0x0301, SESSION:0x0302, TIME:0x0201, POWER:0x0203, FIRMWARE:0x0204,
+              FIND_PHONE:0x0213, FIND_WATCH:0x0234, NOTIFICATION:0x0401, MUSIC:0x0402, CAMERA:0x0601, INCOMING_CALL:0x0603 };
+const KEY_NAMES = { 0x0301:'IDENTITY',0x0302:'SESSION',0x0201:'TIME',0x0202:'TIME_ZONE',0x0203:'POWER',0x0204:'FIRMWARE_VERSION',
+  0x0213:'FIND_PHONE',0x0234:'FIND_WATCH',0x0401:'NOTIFICATION',0x0402:'MUSIC_CONTROL',0x0601:'CAMERA',0x0603:'INCOMING_CALL',
+  0x0501:'ACTIVITY_REALTIME',0x0502:'ACTIVITY',0x0503:'HEART_RATE',0x0504:'BLOOD_PRESSURE',0x0505:'SLEEP',0x0509:'BLOOD_OXYGEN',0x05FF:'DATA_ALL' };
+const FLAG_NAMES = {0:'UPDATE',16:'READ',17:'READ_CONTINUE',32:'CREATE',48:'DELETE',64:'RESET'};
+
+const CRC_TABLE = (() => { const t=[]; for (let i=0;i<256;i++){ let c=i; for(let j=0;j<8;j++) c=(c&1)?(c>>>1)^0xA001:c>>>1; t.push(c);} return t; })();
+function crc16(bytes, start) { let c=0; for (let i=start;i<bytes.length;i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8); return c & 0xffff; }
+
+function buildPacket(key, flag, data = new Uint8Array(0), reply = false) {
+  const p = new Uint8Array(9 + data.length);
+  p[0] = 0xAB; p[1] = (reply ? 0x10 : 0) | 0x01;
+  p[2] = (data.length + 3) >> 8; p[3] = (data.length + 3) & 0xff;
+  p[6] = key >> 8; p[7] = key & 0xff; p[8] = flag;
+  p.set(data, 9);
+  const c = crc16(p, 6); p[4] = c >> 8; p[5] = c & 0xff;
+  return p;
+}
+const hex = b => Array.from(b, x => x.toString(16).padStart(2,'0')).join(' ').toUpperCase();
+const int32 = v => new Uint8Array([(v>>>24)&255,(v>>>16)&255,(v>>>8)&255,v&255]);
+const readInt32 = (b,o) => ((b[o]<<24)|(b[o+1]<<16)|(b[o+2]<<8)|b[o+3])>>>0;
+
+// ---- Verbindung ----
+let device, rxChar, txChar, loggedIn = false;
+let rxBuf = null, rxGot = 0;
+let pending = null;            // wartet auf Antwort
+const queue = [];              // Sende-Warteschlange
+let busy = false;
+
+const $ = id => document.getElementById(id);
+function log(text, cls='info') { const d=document.createElement('div'); d.className=cls; d.textContent=new Date().toLocaleTimeString()+'  '+text; $('log').appendChild(d); $('log').scrollTop=1e9; }
+function setStatus(text, state) { $('statusText').textContent=text; $('dot').className='dot'+(state==='ok'?' ok':state==='mid'?' mid':''); }
+function setReady(on) { document.querySelectorAll('.needs').forEach(b=>b.disabled=!on); }
+
+async function writeRaw(bytes) {
+  for (let i=0;i<bytes.length;i+=20) {           // in 20-Byte-Stücken, die Uhr setzt sie wieder zusammen
+    const chunk = bytes.slice(i,i+20);
+    if (rxChar.properties.writeWithoutResponse) await rxChar.writeValueWithoutResponse(chunk);
+    else await rxChar.writeValueWithResponse(chunk);
+  }
+}
+
+// Sendet eine Nachricht und wartet (max. 4 s) auf die Antwort der Uhr
+function send(key, flag, data = new Uint8Array(0)) {
+  return new Promise((resolve) => { queue.push({key, flag, data, resolve}); pump(); });
+}
+async function pump() {
+  if (busy || !queue.length) return;
+  busy = true;
+  const job = queue.shift();
+  const pkt = buildPacket(job.key, job.flag, job.data);
+  log('→ ' + (KEY_NAMES[job.key]||job.key.toString(16)) + ' ' + (FLAG_NAMES[job.flag]??job.flag) + '   ' + hex(pkt), 'out');
+  const timer = setTimeout(() => { if (pending) { pending = null; job.resolve(null); log('  (keine Antwort)', 'info'); busy=false; pump(); } }, 4000);
+  pending = { key: job.key, done: (msg) => { clearTimeout(timer); pending = null; job.resolve(msg); busy=false; pump(); } };
+  try { await writeRaw(pkt); } catch(e) { log('Sendefehler: '+e.message, 'err'); clearTimeout(timer); pending=null; busy=false; job.resolve(null); pump(); }
+}
+
+function onNotify(ev) {
+  const v = new Uint8Array(ev.target.value.buffer.slice(0));
+  if (rxBuf === null) {
+    if (v[0] !== 0xAB) { log('← (Bruchstück) '+hex(v), 'in'); return; }
+    rxBuf = new Uint8Array(((v[2]<<8)|v[3]) + 6); rxGot = 0;
+  }
+  rxBuf.set(v.slice(0, rxBuf.length - rxGot), rxGot); rxGot += v.length;
+  if (rxGot >= rxBuf.length) { const msg = rxBuf; rxBuf = null; handle(msg); }
+}
+
+function handle(m) {
+  const isReply = (m[1] & 0x10) !== 0, isNack = (m[1] & 0x20) !== 0;
+  const key = (m[6]<<8)|m[7], flag = m[8], data = m.slice(9);
+  const ok = crc16(m,6) === ((m[4]<<8)|m[5]);
+  log('← ' + (KEY_NAMES[key]||'0x'+key.toString(16).padStart(4,'0')) + ' ' + (FLAG_NAMES[flag]??flag) + (isReply?' (Antwort)':'') + (isNack?' NACK':'') + (ok?'':' CRC-FEHLER') + '   ' + hex(m), 'in');
+  // Die Uhr erwartet für eigene Meldungen eine Quittung
+  if (!isReply) writeRaw(buildPacket(key, flag, key===KEY.CAMERA && data.length ? data.slice(0,1) : new Uint8Array(0), true)).catch(()=>{});
+  if (pending && isReply && pending.key === key && !(key===KEY.IDENTITY && flag===FLAG.CREATE && data.length===0)) pending.done(m);
+
+  // Bekannte Meldungen auswerten
+  if (key === KEY.IDENTITY && data.length >= 5 && data[0] === 0) onDeviceInfo(data.slice(1), flag);
+  if (key === KEY.SESSION && flag === FLAG.CREATE && data.length >= 1) {
+    if (data[0] === 0) { loggedIn = true; setStatus('Verbunden & angemeldet ✓', 'ok'); setReady(true); log('Anmeldung erfolgreich – alle Knöpfe sind jetzt aktiv.', 'evt'); }
+    else { setStatus('Anmeldung abgelehnt', 'mid'); log('Die Uhr hat die Anmeldung abgelehnt. Probier „Neu koppeln“.', 'err'); }
+  }
+  if (key === KEY.POWER && isReply && data.length) $('battery').textContent = data[0] + ' %';
+  if (key === KEY.FIND_PHONE && !isReply) { log('📱 Die Uhr sucht das Handy!', 'evt'); beep(); }
+  if (key === KEY.MUSIC && !isReply) log('🎵 Musik-Taste auf der Uhr gedrückt (Code ' + data[0] + ')', 'evt');
+  if (key === KEY.CAMERA && !isReply) log('📸 Kamera-Auslöser auf der Uhr (Code ' + data[0] + ')', 'evt');
+}
+
+function readCString(b, o) { let s=o; while (o<b.length && b[o]!==0) o++; return [new TextDecoder().decode(b.slice(s,o)), o+1]; }
+function onDeviceInfo(info, flag) {
+  const id = readInt32(info, 0);
+  let o = 4; while (o < info.length && info[o] !== 0) o++; o++;   // Liste unterstützter Funktionen überspringen
+  let name, addr, platform, proto; [name,o]=readCString(info,o); [addr,o]=readCString(info,o); [platform,o]=readCString(info,o); [proto,o]=readCString(info,o);
+  $('devInfo').textContent = `Uhr: ${name || '?'} · Chip: ${platform || '?'} · Modell: ${proto || '?'}`;
+  log(`Geräteinfo erhalten (ID ${id}). Melde mich an …`, 'info');
+  send(KEY.SESSION, FLAG.CREATE, int32(id));
+}
+
+async function connect() {
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'HK' }, { services: [NUS] }], optionalServices: [NUS] });
+    device.addEventListener('gattserverdisconnected', () => { loggedIn=false; setReady(false); setStatus('Verbindung getrennt', ''); $('btnDisconnect').disabled=true; $('btnBind').disabled=true; log('Verbindung getrennt.', 'err'); });
+    setStatus('Verbinde …', 'mid');
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(NUS);
+    rxChar = await svc.getCharacteristic(RX);
+    txChar = await svc.getCharacteristic(TX);
+    await txChar.startNotifications();
+    txChar.addEventListener('characteristicvaluechanged', onNotify);
+    $('btnDisconnect').disabled=false; $('btnBind').disabled=false;
+    setStatus('Verbunden – melde mich an …', 'mid');
+    log('Bluetooth verbunden mit ' + device.name + '. Frage Geräteinfo ab …');
+    const r = await send(KEY.IDENTITY, FLAG.READ);
+    if (!r || r[9] !== 0) log('Geräteinfo nicht lesbar. Falls die Anmeldung nicht klappt: „Neu koppeln“.', 'err');
+  } catch (e) { setStatus('Nicht verbunden', ''); log('Fehler: ' + e.message, 'err'); }
+}
+
+function beep() {
+  try { const a=new AudioContext(), o=a.createOscillator(), g=a.createGain(); o.frequency.value=880; o.connect(g); g.connect(a.destination); g.gain.value=.2; o.start(); setTimeout(()=>{o.stop();a.close();},600); } catch(e){}
+}
+
+// ---- Knöpfe ----
+$('btnConnect').onclick = () => {
+  if (!navigator.bluetooth) { log('Dieser Browser kann kein Web Bluetooth. Öffne die Datei in Chrome oder Edge.', 'err'); return; }
+  connect();
+};
+$('btnDisconnect').onclick = () => device && device.gatt.disconnect();
+$('btnBind').onclick = () => {
+  if (!confirm('Neu koppeln verbindet die Uhr mit dieser Seite. Danach musst du sie in CO-FIT ggf. neu koppeln. Fortfahren?')) return;
+  log('Koppeln … ggf. auf der Uhr bestätigen.', 'info');
+  send(KEY.IDENTITY, FLAG.CREATE, int32((Math.random()*0x7fffffff)|0));
+};
+$('btnBattery').onclick = () => send(KEY.POWER, FLAG.READ);
+$('btnFindStart').onclick = () => send(KEY.FIND_WATCH, FLAG.UPDATE, new Uint8Array([1]));
+$('btnFindStop').onclick  = () => send(KEY.FIND_WATCH, FLAG.UPDATE, new Uint8Array([0]));
+
+function timeBytes(d) { return new Uint8Array([d.getFullYear()-2000, d.getMonth()+1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()]); }
+$('btnTime').onclick = () => send(KEY.TIME, FLAG.UPDATE, timeBytes(new Date()));
+
+// Text auf eine Byte-Länge kürzen, ohne Umlaute/Emojis zu zerschneiden
+function utf8Cut(str, max) { const enc=new TextEncoder(); let out=''; for (const ch of str) { if (enc.encode(out+ch).length > max) break; out+=ch; } return enc.encode(out); }
+function fixed(bytes, len) { const b=new Uint8Array(len); b.set(bytes.slice(0,len)); return b; }
+$('btnMsg').onclick = () => {
+  const pkg = fixed(new TextEncoder().encode($('pkg').value), 32);
+  const title = fixed(utf8Cut($('title').value, 31), 32);
+  const content = utf8Cut($('msg').value, 250);
+  const data = new Uint8Array(1 + 6 + 32 + 32 + content.length);
+  data[0] = 127;                                   // Kategorie „Nachricht“
+  data.set(timeBytes(new Date()), 1); data.set(pkg, 7); data.set(title, 39); data.set(content, 71);
+  send(KEY.NOTIFICATION, FLAG.UPDATE, data);
+};
+$('btnLab').onclick = () => {
+  const k = parseInt($('labKey').value.replace(/[^0-9a-f]/gi,''), 16);
+  if (isNaN(k)) return log('Ungültiger Befehl.', 'err');
+  if ((k >> 8) === 0x01 || (k >> 8) === 0x07) return log('Befehle 01xx und 07xx sind gesperrt (Firmware/Dateien – Gefahr für die Uhr).', 'err');
+  const raw = $('labData').value.replace(/[^0-9a-f]/gi,'');
+  const data = new Uint8Array((raw.match(/../g)||[]).map(h=>parseInt(h,16)));
+  send(k, parseInt($('labFlag').value), data);
+};
+$('btnClear').onclick = () => $('log').innerHTML = '';
+log('Bereit. Klick auf „Mit Uhr verbinden“.');
+</script>
+</body>
+</html>

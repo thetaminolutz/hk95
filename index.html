@@ -196,10 +196,15 @@ function handle(m) {
   // Bekannte Meldungen auswerten
   if (key === KEY.IDENTITY && data.length >= 5 && data[0] === 0) onDeviceInfo(data.slice(1), flag);
   if (key === KEY.SESSION && flag === FLAG.CREATE && data.length >= 1) {
-    if (data[0] === 0) { loggedIn = true; setStatus('Verbunden & angemeldet ✓', 'ok'); setReady(true); log('Anmeldung erfolgreich – alle Knöpfe sind jetzt aktiv.', 'evt'); }
+    if (data[0] === 0) { loggedIn = true; setStatus('Verbunden & angemeldet ✓', 'ok'); setReady(true); log('Anmeldung erfolgreich – alle Knöpfe sind jetzt aktiv.', 'evt'); send(KEY.FIRMWARE, FLAG.READ); }
     else { setStatus('Anmeldung abgelehnt', 'mid'); log('Die Uhr hat die Anmeldung abgelehnt. Probier „Neu koppeln“.', 'err'); }
   }
   if (key === KEY.POWER && isReply && data.length) $('battery').textContent = data[0] + ' %';
+  if (key === KEY.FIRMWARE && isReply && data.length) {
+    const txt = Array.from(data, b => (b >= 32 && b < 127) ? String.fromCharCode(b) : '·').join('');
+    $('devInfo').textContent += ' · Firmware: ' + txt;
+    log('Firmware (Text): ' + txt, 'evt');
+  }
   if (key === KEY.FIND_PHONE && !isReply) { log('📱 Die Uhr sucht das Handy!', 'evt'); beep(); }
   if (key === KEY.MUSIC && !isReply) log('🎵 Musik-Taste auf der Uhr gedrückt (Code ' + data[0] + ')', 'evt');
   if (key === KEY.CAMERA && !isReply) log('📸 Kamera-Auslöser auf der Uhr (Code ' + data[0] + ')', 'evt');
@@ -210,7 +215,8 @@ function onDeviceInfo(info, flag) {
   const id = readInt32(info, 0);
   let o = 4; while (o < info.length && info[o] !== 0) o++; o++;   // Liste unterstützter Funktionen überspringen
   let name, addr, platform, proto; [name,o]=readCString(info,o); [addr,o]=readCString(info,o); [platform,o]=readCString(info,o); [proto,o]=readCString(info,o);
-  $('devInfo').textContent = `Uhr: ${name || '?'} · Chip: ${platform || '?'} · Modell: ${proto || '?'}`;
+  $('devInfo').textContent = `Uhr: ${name || '?'} · Chip: ${platform || '?'} · Modell: ${proto || '?'} · Adresse: ${addr || '?'}`;
+  log(`Geräteinfo: Name=${name} · Chip/Plattform=${platform} · Modell=${proto} · Adresse=${addr}`, 'evt');
   log(`Geräteinfo erhalten (ID ${id}). Melde mich an …`, 'info');
   send(KEY.SESSION, FLAG.CREATE, int32(id));
 }

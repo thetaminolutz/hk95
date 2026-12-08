@@ -34,16 +34,17 @@
 <body>
 <main>
   <h1>⌚ HK95 Steuerung</h1>
-  <p class="sub">Deine eigene Fernbedienung für die Uhr – über Bluetooth direkt aus dem Browser (Chrome oder Edge).</p>
+  <p class="sub">Deine eigene Fernbedienung für die Uhr – über Bluetooth direkt aus dem Browser (iPhone: Bluefy, PC: Chrome oder Edge).</p>
 
   <div class="card full" style="margin-bottom:14px">
     <div class="status"><span id="dot" class="dot"></span><b id="statusText">Nicht verbunden</b></div>
     <div class="row">
       <button id="btnConnect">Mit Uhr verbinden</button>
       <button id="btnDisconnect" class="sec" disabled>Trennen</button>
+      <button id="btnConnectAll" class="sec">Alle Geräte anzeigen</button>
       <button id="btnBind" class="sec" disabled title="Nur nötig, wenn die Anmeldung scheitert">Neu koppeln</button>
     </div>
-    <p><small>Vorher am iPhone Bluetooth ausschalten oder CO-FIT schließen – die Uhr kann nur mit einem Gerät gleichzeitig reden.</small></p>
+    <p><small>Vorher CO-FIT schließen und die Uhr in den iPhone-Einstellungen → Bluetooth trennen – die Uhr kann nur mit einem Gerät gleichzeitig reden. Taucht sie nicht auf: „Alle Geräte anzeigen“.</small></p>
     <div id="devInfo" class="info"></div>
   </div>
 
@@ -65,7 +66,7 @@
 
     <div class="card">
       <h2>🕒 Uhrzeit</h2>
-      <p><small>Stellt die Uhr auf die Zeit deines Laptops.</small></p>
+      <p><small>Stellt die Uhr auf die Zeit dieses Geräts.</small></p>
       <button class="needs" id="btnTime" disabled>Uhrzeit übertragen</button>
     </div>
 
@@ -214,13 +215,18 @@ function onDeviceInfo(info, flag) {
   send(KEY.SESSION, FLAG.CREATE, int32(id));
 }
 
-async function connect() {
+async function connect(all = false) {
   try {
-    device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'HK' }, { services: [NUS] }], optionalServices: [NUS] });
+    device = await navigator.bluetooth.requestDevice(all
+      ? { acceptAllDevices: true, optionalServices: [NUS] }
+      : { filters: [{ namePrefix: 'HK' }, { services: [NUS] }], optionalServices: [NUS] });
+    log('Ausgewählt: ' + (device.name || '(ohne Namen)') + '  ID ' + device.id);
     device.addEventListener('gattserverdisconnected', () => { loggedIn=false; setReady(false); setStatus('Verbindung getrennt', ''); $('btnDisconnect').disabled=true; $('btnBind').disabled=true; log('Verbindung getrennt.', 'err'); });
     setStatus('Verbinde …', 'mid');
     const server = await device.gatt.connect();
-    const svc = await server.getPrimaryService(NUS);
+    let svc;
+    try { svc = await server.getPrimaryService(NUS); }
+    catch (e) { log('Dieses Gerät hat nicht den Uhr-Dienst (NUS) – wahrscheinlich nicht die Uhr. Trenne.', 'err'); device.gatt.disconnect(); return; }
     rxChar = await svc.getCharacteristic(RX);
     txChar = await svc.getCharacteristic(TX);
     await txChar.startNotifications();
@@ -238,10 +244,9 @@ function beep() {
 }
 
 // ---- Knöpfe ----
-$('btnConnect').onclick = () => {
-  if (!navigator.bluetooth) { log('Dieser Browser kann kein Web Bluetooth. Öffne die Datei in Chrome oder Edge.', 'err'); return; }
-  connect();
-};
+const noBt = () => { if (navigator.bluetooth) return false; log('Dieser Browser kann kein Web Bluetooth. Am iPhone: Bluefy, am PC: Chrome oder Edge.', 'err'); return true; };
+$('btnConnect').onclick = () => { if (!noBt()) connect(); };
+$('btnConnectAll').onclick = () => { if (!noBt()) connect(true); };
 $('btnDisconnect').onclick = () => device && device.gatt.disconnect();
 $('btnBind').onclick = () => {
   if (!confirm('Neu koppeln verbindet die Uhr mit dieser Seite. Danach musst du sie in CO-FIT ggf. neu koppeln. Fortfahren?')) return;
